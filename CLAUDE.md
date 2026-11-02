@@ -108,4 +108,5 @@ Required env vars: `DATABRICKS_SERVER_HOSTNAME` (or `DATABRICKS_HOST`), `DATABRI
 - All geometry conversion happens Databricks-side via `ST_AsGeoJSON()`. The only client-side geometry work is parsing the resulting JSON string and computing extent bounding boxes.
 - The connection is a singleton (one `DBSQLClient` shared across all requests); sessions are per-request and cleaned up in `finally` blocks. Lakehouse//RT sessions are per-request too and hold no connection.
 - Lakehouse//RT facts the routing relies on (what it serves, what it refuses, the 10 s window after a row filter is added) were measured by GeoLakeLayers' `test/rt-contract.mjs`; re-run it there before changing `refusalOf` or the routing.
+- `package.json` `overrides` pin basic-ftp, qs and joi to patched versions for transitive advisories; `npm audit`'s suggested koop-core 5.x "fix" is a downgrade, ignore it. Widen the overrides (joi 18.3.1, minimatch 11.0.1) when the registry has them.
 - Node: 22.23.4+ or 24.22.1+ (`engines` in `package.json`). Older lines lack the Brotli decoder fix (CVE-2026-111497); the Dockerfile uses `node:24-alpine`.

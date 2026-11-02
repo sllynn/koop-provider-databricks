@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Security
+
+- `overrides` in `package.json` pin transitive packages with open advisories to patched versions: `basic-ftp` 6.2.3
+  (the SQL driver's proxy-agent chain), `qs` 6.16.1 (express), `joi` 18 (Koop's featureserver and winnow; validation
+  behaves the same as on 17). Remaining: joi 18.3.1 and minimatch 11.0.1 once the registry carries them; minimatch is
+  reached only through ejs > jake > filelist and never loaded at runtime.
+
 ## [0.4.0] - 2026-11-02
 
 ### Added

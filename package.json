@@ -51,5 +51,11 @@
     "koop",
     "provider",
     "databricks"
-  ]
+  ],
+  "overrides": {
+    "basic-ftp": "^6.2.3",
+    "qs": "^6.16.1",
+    "joi": "^18.0.0",
+    "picomatch": "^4.0.7"
+  }
 }
