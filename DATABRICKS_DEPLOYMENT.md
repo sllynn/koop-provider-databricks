@@ -995,7 +995,7 @@ Deploy Koop as a standalone Node.js application on any infrastructure.
 
 ### Prerequisites
 
-- Node.js 18+ installed
+- Node.js 24.22.1 or newer (22.23.4 or newer also works); older lines lack the Brotli decoder fix for CVE-2026-111497
 - Access to Databricks SQL Warehouse (via HTTPS)
 - Public IP or domain name
 - SSL/TLS certificate (Let's Encrypt, etc.)
@@ -1416,7 +1416,7 @@ The included `Dockerfile` is optimized for production:
 
 ```dockerfile
 # Multi-arch support (works on M1/M2 Macs and x86)
-FROM --platform=linux/amd64 node:18-alpine
+FROM --platform=linux/amd64 node:24-alpine
 
 # Install build dependencies for native modules
 RUN apk add --no-cache python3 make g++

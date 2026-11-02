@@ -50,7 +50,11 @@ ArcGIS Client
 - `checkRateLimit()` — sliding-window rate limiter keyed by IP.
 - All internal functions are exported via `Model._internals` for unit testing.
 
-**`connection.js`** — singleton `ConnectionManager` class. Lazily creates one `DBSQLClient`, reuses it across requests. Each request gets its own session via `getSession()` → `client.openSession()`. Auto-detects auth from env vars: Service Principal OAuth (`DATABRICKS_CLIENT_ID` + `DATABRICKS_CLIENT_SECRET`) takes precedence over PAT (`DATABRICKS_TOKEN`). Sets user agent `esri_databricks-koop-provider/{version}` for Databricks partner telemetry. Registers `SIGTERM`/`SIGINT` cleanup handlers.
+**`connection.js`** — singleton `ConnectionManager` class (`new ConnectionManager(env)` for tests). `getSession()` picks the engine for a request: a Thrift session from one shared `DBSQLClient` (`thriftSession()`), or, when a warehouse is Lakehouse//RT, a session over the Statement Execution API. Lakehouse//RT is recognized by type (`isRealtime()` asks `/api/2.0/sql/warehouses/{id}` once and caches it), never by configuration: `DATABRICKS_REALTIME_WAREHOUSE_ID` gives a routing session (reads on RT, refusals retried on the bound warehouse, see `refusalOf` and the pin/breaker state in `stats()`), and a bound warehouse that is itself RT gives `directRealtimeSession()` with no fallback. `settingsFrom(env)` reads `DATABRICKS_SERVER_HOSTNAME`/`DATABRICKS_HOST`, `DATABRICKS_HTTP_PATH`/`DATABRICKS_WAREHOUSE_ID` and the credentials. Auth: Service Principal OAuth (`DATABRICKS_CLIENT_ID` + `DATABRICKS_CLIENT_SECRET`) takes precedence over PAT (`DATABRICKS_TOKEN`). Sets user agent `esri_databricks-koop-provider/{version}` for Databricks partner telemetry. Registers `SIGTERM`/`SIGINT` cleanup handlers. `realtimeStatus()` is the diagnostics view.
+
+**`sea.js`** — a session over the SQL Statement Execution API (REST) with the same `executeStatement -> { fetchAll, close }` shape the driver gives, for Lakehouse//RT warehouses. Polls with backoff, cancels on timeout, converts `JSON_ARRAY` values by column type, follows result chunks. `fetchImpl` and `sleep` are injectable. Identical to GeoLakeLayers' `provider/sea.js`; change both together.
+
+**`auth.js`** — `tokenProvider()`: a bearer token for the REST calls above. The PAT as is; for a service principal, client-credentials OAuth against `/oidc/v1/token`, cached and renewed a minute before expiry, concurrent callers sharing one request.
 
 **`validation.js`** — SQL injection prevention. `validateWhereClause()` checks against a dangerous-keyword blocklist (DROP, CREATE, ALTER, TRUNCATE, INSERT, UPDATE, DELETE, UNION, EXEC, GRANT, REVOKE), then parses via `js-sql-parser` to reject unparseable SQL and nested subqueries. `validateColumnName()` enforces `^[a-zA-Z_][a-zA-Z0-9_]*$`. `validateColumnList()` splits on commas and validates each field.
 
@@ -71,6 +75,7 @@ The `filtersApplied` object (`{ offset: true, limit: true, where: true, geometry
 Three test files in `test/`, all using **Tape** with **tap-spec** formatter:
 
 - **`query-builder-test.js`** (~530 lines) — unit tests for every internal function via `Model._internals`. Covers table name validation, ORDER BY sanitization, SELECT clause generation, all four query builders, bbox/time filters, GeoJSON translation, coordinate extraction from all geometry types, Databricks-to-Esri type mapping, and rate limiting.
+- **`realtime-test.js`** — Statement Execution API client, token provider, `settingsFrom`, routing rules, `refusalOf`, engine selection (`getSession` with faked REST and Thrift), the routing session's policy check, pins, learned functions and circuit breaker, and a full `Model.getData` over Lakehouse//RT. All faked; no network.
 - **`validation-test.js`** (~290 lines) — module loading, WHERE clause acceptance (9 valid ArcGIS patterns) and rejection (11 SQL injection vectors), column name/list validation, model-level integration tests (invalid table, missing credentials), cache TTL behavior.
 - **`model-test.js`** (~44 lines) — live integration test against a real Databricks table. Skips gracefully when `DATABRICKS_SERVER_HOSTNAME` is not set.
 
@@ -92,13 +97,15 @@ Five provider settings in `config/default.json`, all overridable via env vars:
 
 Additional env-only settings: `QUERY_TIMEOUT_SECONDS` (30), `CACHE_TTL_MS` (300000), `RATE_LIMIT_MAX` (100), `RATE_LIMIT_WINDOW_MS` (60000), `LOG_LEVEL` (INFO).
 
-Required env vars: `DATABRICKS_SERVER_HOSTNAME`, `DATABRICKS_HTTP_PATH`, and either `DATABRICKS_TOKEN` (PAT) or `DATABRICKS_CLIENT_ID` + `DATABRICKS_CLIENT_SECRET` (Service Principal OAuth).
+Required env vars: `DATABRICKS_SERVER_HOSTNAME` (or `DATABRICKS_HOST`), `DATABRICKS_HTTP_PATH` (or `DATABRICKS_WAREHOUSE_ID`), and either `DATABRICKS_TOKEN` (PAT) or `DATABRICKS_CLIENT_ID` + `DATABRICKS_CLIENT_SECRET` (Service Principal OAuth). Optional: `DATABRICKS_REALTIME_WAREHOUSE_ID` (Lakehouse//RT for reads), `REALTIME_FALLBACK_MS`, `REALTIME_INCOMPATIBLE_MS`, `REALTIME_BREAKER_FAILURES`, `REALTIME_BREAKER_COOLDOWN_MS`.
 
 ## Key Conventions
 
 - Table names must be 2- or 3-part dotted identifiers (`catalog.schema.table` or `schema.table`), validated by regex in `isValidTableName()`.
 - Source tables must have an integer `objectid` column (unique, non-null) — this is required by the ArcGIS FeatureServer contract.
-- `@koopjs/cli` is a **production** dependency — it provides the `koop serve` command at runtime.
+- `@koopjs/cli` is a **development** dependency: it provides `koop serve` for `npm start` locally. Deployments embed the provider in their own Express/Koop server (see `examples/`).
 - The `js-sql-parser` package used in `validation.js` comes transitively from `@koopjs/winnow` (a Koop dependency), not as a direct dependency.
 - All geometry conversion happens Databricks-side via `ST_AsGeoJSON()`. The only client-side geometry work is parsing the resulting JSON string and computing extent bounding boxes.
-- The connection is a singleton (one `DBSQLClient` shared across all requests); sessions are per-request and cleaned up in `finally` blocks.
+- The connection is a singleton (one `DBSQLClient` shared across all requests); sessions are per-request and cleaned up in `finally` blocks. Lakehouse//RT sessions are per-request too and hold no connection.
+- Lakehouse//RT facts the routing relies on (what it serves, what it refuses, the 10 s window after a row filter is added) were measured by GeoLakeLayers' `test/rt-contract.mjs`; re-run it there before changing `refusalOf` or the routing.
+- Node: 22.23.4+ or 24.22.1+ (`engines` in `package.json`). Older lines lack the Brotli decoder fix (CVE-2026-111497); the Dockerfile uses `node:24-alpine`.

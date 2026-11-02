@@ -6,9 +6,9 @@ command: ["node", "examples/showcase-app/server.js"]
 
 env:
   - name: DATABRICKS_SERVER_HOSTNAME
-    value: "fevm-dod-commercial.cloud.databricks.com"
+    value: "your-workspace.cloud.databricks.com"
   - name: DATABRICKS_HTTP_PATH
-    value: "/sql/1.0/warehouses/1857dd2a594736e4"
+    value: "/sql/1.0/warehouses/your-warehouse-id"
   - name: RATE_LIMIT_MAX
     value: "2000"
   - name: LOG_LEVEL

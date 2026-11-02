@@ -13,3 +13,7 @@ medium-article-draft.md
 # Test files
 test-map.html
 testimages/
+
+# Local tool state
+.isaac/
+.databricks/

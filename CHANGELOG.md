@@ -5,7 +5,44 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.4.0] - 2026-11-02
+
+### Added
+
+- **Lakehouse//RT support.** `DATABRICKS_REALTIME_WAREHOUSE_ID` names a Lakehouse//RT warehouse for reads: `SELECT`,
+  `DESCRIBE`, `SHOW` and `information_schema` go there over the Statement Execution API (`src/sea.js`; Lakehouse//RT
+  accepts no Thrift), and what it refuses is retried on the regular warehouse. Refusals are handled by kind: tables
+  with row filters or column masks are detected up front and read on the regular warehouse for 6 hours, functions
+  Lakehouse//RT lacks (`ST_Simplify`, `ST_Envelope_Agg`, plus any learned from refusals) send only the statements
+  using them to the regular warehouse, unexplained refusals pin the table for 10 minutes, and a circuit breaker
+  covers outages. Pointing `DATABRICKS_HTTP_PATH` at a Lakehouse//RT warehouse runs everything over the Statement
+  Execution API. Warehouses are recognized by type (`warehouse_type REALTIME`), never by configuration.
+  `connection.realtimeStatus()` reports queries, fallbacks, pinned tables and breakers. Ported from GeoLakeLayers,
+  where the same routing has run against real Lakehouse//RT warehouses since October 2026.
+- **REST token provider** (`src/auth.js`): the PAT as is, or a service principal OAuth token from the workspace's
+  token endpoint (client credentials, scope `all-apis`), cached and renewed a minute before expiry. Used for the
+  warehouse type lookup and the Statement Execution API; the SQL driver keeps doing its own OAuth.
+- `DATABRICKS_HOST` and `DATABRICKS_WAREHOUSE_ID` are accepted in place of `DATABRICKS_SERVER_HOSTNAME` and
+  `DATABRICKS_HTTP_PATH`, so the provider runs in a Databricks App with a bound `sql-warehouse` resource and no
+  connection settings of its own.
+- `test/realtime-test.js`: 176 assertions over fakes for the Statement Execution API client, the token provider,
+  engine selection, routing, refusals, the breaker and a full `Model.getData` request on Lakehouse//RT.
+
+### Changed
+
+- **Rate limiting counts per caller, not per proxy.** Behind a proxy that names the signed-in user (`X-Forwarded-Email`,
+  set by Databricks Apps and not forgeable by clients) the user is the key; otherwise the proxy-added `X-Forwarded-For`
+  hop as before. Previously everyone behind one proxy shared a single bucket of 100 requests a minute.
+- Extent queries take each geometry's bounds directly (`ST_XMin(geom)`), dropping an `ST_Envelope` wrapper that added
+  nothing and isn't available on Lakehouse//RT.
+- Request ids come from `crypto.randomUUID()`; the `uuid` dependency is gone.
+- `@koopjs/cli` (the `koop serve` development command) is a development dependency, no longer installed in production.
+  It brought nodemon, xlsx, shell-quote and other packages with open advisories into production images.
+- Container image and deployment guide moved from `node:18-alpine` to `node:24-alpine`. Node 18 is end of life and
+  never received the Brotli decoder fix (CVE-2026-111497). `package.json` declares `engines.node` as the fixed lines
+  (22.23.4+ or 24.22.1+).
+- `@koopjs/koop-core` 10.4.19; non-breaking dependency updates from `npm audit fix`.
+- Example configuration (`app.yaml`, `k8s/`) names placeholder workspaces instead of real ones.
 
 ### Security
 

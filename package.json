@@ -1,8 +1,11 @@
 {
   "name": "@databricks/koop-provider",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "A Databricks provider for koop",
   "main": "src/index.js",
+  "engines": {
+    "node": ">=22.23.4 <23 || >=24.22.1"
+  },
   "directories": {
     "test": "test"
   },
@@ -13,11 +16,9 @@
     "build": "echo \"no build step\""
   },
   "dependencies": {
-    "@databricks/sql": "^1.5.0",
-    "@koopjs/cli": "^0.6.0",
-    "@koopjs/koop-core": "^10.4.17",
-    "dotenv": "^16.3.1",
-    "uuid": "^9.0.0"
+    "@databricks/sql": "^2.4.0",
+    "@koopjs/koop-core": "^10.4.19",
+    "dotenv": "^16.3.1"
   },
   "author": "Stuart Lynn",
   "contributors": [
@@ -25,6 +26,7 @@
   ],
   "license": "Apache-2.0",
   "devDependencies": {
+    "@koopjs/cli": "^0.6.0",
     "standard": "^14.3.1",
     "tap-spec": "^5.0.0",
     "tape": "^5.0.0"

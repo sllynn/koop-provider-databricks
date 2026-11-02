@@ -1,5 +1,5 @@
 # Dockerfile for Databricks Apps and Docker deployments
-FROM --platform=linux/amd64 node:18-alpine
+FROM --platform=linux/amd64 node:24-alpine
 
 # Install build dependencies for native modules
 RUN apk add --no-cache python3 make g++

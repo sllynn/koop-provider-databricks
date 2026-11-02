@@ -28,6 +28,7 @@ const {
   getAllCoordinates,
   mapDatabricksToEsriFieldType,
   checkRateLimit,
+  rateLimitKey,
   pushValidatedWhere,
   executeAndRecord
 } = Model._internals
@@ -191,6 +192,8 @@ test('buildIdsQuery - with WHERE', function (t) {
 
 test('buildExtentQuery - basic extent', function (t) {
   var sql = buildExtentQuery('cat.sch.tbl', {})
+  t.ok(sql.includes('MIN(ST_XMin(ST_GeomFromText(geometry_wkt, 4326)))'), 'takes the geometry directly (no ST_Envelope, which Lakehouse//RT may lack)')
+  t.notOk(sql.includes('ST_Envelope'), 'no ST_Envelope wrapper')
   t.ok(sql.includes('ST_XMin'), 'includes xmin')
   t.ok(sql.includes('ST_YMin'), 'includes ymin')
   t.ok(sql.includes('ST_XMax'), 'includes xmax')
@@ -633,6 +636,17 @@ test('checkRateLimit - allows requests within limit', function (t) {
   var ip = 'test-rate-limit-' + Date.now()
   t.ok(checkRateLimit(ip), 'first request allowed')
   t.ok(checkRateLimit(ip), 'second request allowed')
+  t.end()
+})
+
+test('rateLimitKey - the authenticated user when a trusted proxy names one', function (t) {
+  t.equal(rateLimitKey({ headers: { 'x-forwarded-email': ' Ana@Example.com ', 'x-forwarded-for': '1.1.1.1, 10.0.0.1' } }), 'user:ana@example.com', 'X-Forwarded-Email wins, trimmed and lower-cased')
+  t.equal(rateLimitKey({ headers: { 'x-forwarded-for': '1.1.1.1, 10.0.0.1' } }), '10.0.0.1', 'else the last X-Forwarded-For hop, the one the proxy appended')
+  t.equal(rateLimitKey({ headers: { 'x-forwarded-for': '1.1.1.1' } }), '1.1.1.1')
+  t.equal(rateLimitKey({ headers: {}, ip: '192.168.0.9' }), '192.168.0.9', 'else req.ip')
+  t.equal(rateLimitKey({ headers: {}, socket: { remoteAddress: '::1' } }), '::1', 'else the socket')
+  t.equal(rateLimitKey({}), 'unknown')
+  t.equal(rateLimitKey({ headers: { 'x-forwarded-email': ['a@x', 'b@x'] } }), 'unknown', 'a repeated header is not trusted as a key')
   t.end()
 })
 

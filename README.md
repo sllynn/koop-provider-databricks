@@ -2,16 +2,30 @@
 
 A [Koop](https://koopjs.github.io/) provider that connects to Databricks SQL endpoints and serves geospatial data as GeoJSON through ArcGIS FeatureServer APIs.
 
-## What's New in v0.3.0
+## What's New in v0.4.0
 
-**Security & Production Hardening:**
+**Lakehouse//RT, and hardening:**
+- **Lakehouse//RT support** - Set `DATABRICKS_REALTIME_WAREHOUSE_ID` and reads run on a Lakehouse//RT warehouse
+  over the Statement Execution API, with anything it refuses retried on your regular warehouse. Or point
+  `DATABRICKS_HTTP_PATH` straight at a Lakehouse//RT warehouse. Warehouses are recognized by type, not by
+  configuration. See [Lakehouse//RT](#lakehousert-low-latency-reads-optional)
+- **Databricks Apps variables** - `DATABRICKS_HOST` and `DATABRICKS_WAREHOUSE_ID` (what the Apps runtime and a bound
+  `sql-warehouse` resource provide) work as alternatives to `DATABRICKS_SERVER_HOSTNAME` and `DATABRICKS_HTTP_PATH`
+- **Rate limiting per user** - Behind Databricks Apps (or any proxy that sets `X-Forwarded-Email`), the limiter counts
+  per signed-in user instead of per proxy address
+- **Node.js 24 container image** - Node 18 is end of life and never received the Brotli decoder fix
+  (CVE-2026-111497); `package.json` declares the supported Node lines
+- **Fewer runtime dependencies** - `uuid` replaced by `crypto.randomUUID()`; `@koopjs/cli` is a development dependency
+- **448 tests** across validation, query building and the Lakehouse//RT routing
+
+**v0.3.0 highlights (Security & Production Hardening):**
 - **SQL Injection Protection** - AST-based WHERE clause validation, column name sanitization, dangerous keyword rejection
 - **Connection Pooling** - Singleton connection manager, eliminates per-request overhead
 - **Service Principal Auth** - OAuth M2M support via `DATABRICKS_CLIENT_ID` / `DATABRICKS_CLIENT_SECRET`
 - **Query Timeouts** - Configurable via `QUERY_TIMEOUT_SECONDS` (default: 30s)
 - **Rate Limiting** - Sliding-window per-IP rate limiter
 - **Cache TTL** - Field metadata cache with configurable TTL and LRU eviction
-- **211 Unit Tests** - Comprehensive coverage across validation and query functions
+- **Unit tests** across validation and query functions
 
 **v0.2.0 highlights:** Multi-format geometry (WKT, WKB, GeoJSON, native GEOMETRY), automatic geometry type detection, field metadata via DESCRIBE TABLE, returnExtentOnly, time filtering, upgraded to @koopjs/koop-core@10.4.17.
 
@@ -192,7 +206,13 @@ npm start
    DATABRICKS_HTTP_PATH=/sql/1.0/warehouses/your_warehouse_id
    # Or for general-purpose cluster:
    # DATABRICKS_HTTP_PATH=sql/protocolv1/o/{org-id}/{cluster-id}
+   # Optional: a Lakehouse//RT warehouse for reads (see Lakehouse//RT below)
+   # DATABRICKS_REALTIME_WAREHOUSE_ID=your_realtime_warehouse_id
    ```
+
+   Inside a Databricks App, `DATABRICKS_HOST` and `DATABRICKS_WAREHOUSE_ID` (from a bound `sql-warehouse`
+   resource) are accepted in place of the two connection variables, and the service principal credentials
+   the runtime injects are picked up automatically.
 
 2. Update `config/default.json` with your provider configuration:
    ```json
@@ -377,7 +397,11 @@ npm test
 
 This will run:
 - Code linting with StandardJS
-- Unit tests with tape
+- Unit tests with tape: `test/validation-test.js` (WHERE clause and identifier validation),
+  `test/query-builder-test.js` (every query builder, filters, translation, rate limiting) and
+  `test/realtime-test.js` (the Statement Execution API client, the REST token provider, engine selection
+  and the Lakehouse//RT routing, all over fakes). No network is needed; `test/model-test.js` is the one
+  live test and skips unless `DATABRICKS_SERVER_HOSTNAME` is set.
 
 ### Development Mode
 
@@ -386,6 +410,43 @@ Enable detailed error stack traces during development:
 ```bash
 NODE_ENV=test npm start
 ```
+
+## Lakehouse//RT (low-latency reads, optional)
+
+Nothing here requires it; everything works on a regular SQL warehouse. A map pan sends dozens of small
+read queries at once, which is the workload Lakehouse//RT is built for. Two ways to use it:
+
+1. **Reads on Lakehouse//RT, everything else on your regular warehouse (recommended).** Keep
+   `DATABRICKS_HTTP_PATH` on a regular warehouse and set `DATABRICKS_REALTIME_WAREHOUSE_ID` to the
+   Lakehouse//RT warehouse's id. `SELECT`, `DESCRIBE`, `SHOW` and `information_schema` queries go to
+   Lakehouse//RT over the Statement Execution API; anything it refuses is retried on the regular warehouse:
+   - a table with a row filter or column mask is detected up front (`information_schema`) and read on the
+     regular warehouse for hours;
+   - a function Lakehouse//RT lacks (`ST_Simplify` and `ST_Envelope_Agg` are known; others are learned from its
+     refusals) sends the statements that use it to the regular warehouse, without pinning the table;
+   - an unexplained refusal pins the table to the regular warehouse for ten minutes;
+   - repeated timeouts or 5xx errors open a circuit breaker that sends everything to the regular warehouse
+     for a short cool-down (30 s, doubling to 5 min while it keeps failing), then probes again.
+   Permission errors and missing tables are returned to the caller, not retried.
+2. **Only Lakehouse//RT.** Point `DATABRICKS_HTTP_PATH` at the Lakehouse//RT warehouse. Every statement
+   goes over the Statement Execution API (Lakehouse//RT accepts nothing else) and a refusal is an error,
+   since there is nothing to fall back to.
+
+The provider tells the two apart by asking the warehouse's type once (`warehouse_type REALTIME`) with the
+same credential it queries with, so the service principal or token needs `CAN USE` on both warehouses.
+With a service principal, the REST calls use an OAuth token from the workspace's token endpoint
+(client credentials), renewed before it expires.
+
+`require('@databricks/koop-provider/src/connection').realtimeStatus()` returns what Lakehouse//RT has done
+since the process started (queries served, fallbacks by reason, tables pinned to the regular warehouse,
+open breakers, recent errors), for a diagnostics route or a log line.
+
+Measured in GeoLakeLayers (the Databricks App built on this provider) in October 2026, timed from a client
+against a regular Serverless Starter warehouse: a 2,000-feature page about 300 ms against 1.05 to 1.15 s,
+a 24-tile map pan 1.5 s against 6.3 s, a bounding-box count 140 ms against 1.1 to 1.4 s. The smallest
+Lakehouse//RT size matched X-Large on all of these. Limits while it is in Beta: managed tables only, no
+row filters or column masks, read-only, not in GovCloud. Spatial SQL works on it although the public docs
+still list it as unsupported.
 
 ## Data Requirements
 

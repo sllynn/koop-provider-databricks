@@ -435,6 +435,23 @@ export MAX_ROWS="5000"
 
 ---
 
+## Connection and Engine Variables
+
+| Variable | Required | What it does |
+|---|---|---|
+| `DATABRICKS_SERVER_HOSTNAME` | yes (or `DATABRICKS_HOST`) | Workspace host, without `https://`. `DATABRICKS_HOST` is what the Databricks Apps runtime injects |
+| `DATABRICKS_HTTP_PATH` | yes (or `DATABRICKS_WAREHOUSE_ID`) | Warehouse path `/sql/1.0/warehouses/<id>` or a cluster path. `DATABRICKS_WAREHOUSE_ID` is what a bound `sql-warehouse` app resource provides |
+| `DATABRICKS_TOKEN` | one of | Personal access token |
+| `DATABRICKS_CLIENT_ID` + `DATABRICKS_CLIENT_SECRET` | one of | Service principal (OAuth M2M); takes precedence over the token |
+| `DATABRICKS_REALTIME_WAREHOUSE_ID` | no | A Lakehouse//RT warehouse for reads; refusals fall back to the warehouse in `DATABRICKS_HTTP_PATH`. Recognized by type, so a regular warehouse here changes nothing |
+| `REALTIME_FALLBACK_MS` | no | How long an unexplained Lakehouse//RT refusal keeps a table on the regular warehouse (default 600000) |
+| `REALTIME_INCOMPATIBLE_MS` | no | Same for a known incompatibility: row filter, column mask, unsupported feature (default 21600000, 6 h) |
+| `REALTIME_BREAKER_FAILURES` / `REALTIME_BREAKER_COOLDOWN_MS` | no | Transient failures within a minute that open the circuit breaker (5), and its first cool-down (30000) |
+| `QUERY_TIMEOUT_SECONDS` | no | Per-statement timeout (30) |
+| `CACHE_TTL_MS` | no | Field metadata cache (300000) |
+| `RATE_LIMIT_MAX` / `RATE_LIMIT_WINDOW_MS` | no | Requests per window per caller (100 / 60000). The caller is `X-Forwarded-Email` when a trusted proxy such as Databricks Apps sets it, else the proxy-added `X-Forwarded-For` hop, else the socket address. Behind one proxy that sets neither, every caller shares a bucket: raise the limit |
+| `LOG_LEVEL` | no | ERROR, WARN, INFO, DEBUG (INFO) |
+
 ## Environment Variable Overrides
 
 All configuration values can be overridden using environment variables without editing the config file:

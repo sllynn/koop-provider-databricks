@@ -36,7 +36,7 @@ docker push your-registry/koop-databricks:latest
 
 ```bash
 kubectl create secret generic databricks-credentials \
-  --from-literal=server-hostname=dbc-1e152a66-a886.cloud.databricks.com \
+  --from-literal=server-hostname=your-workspace.cloud.databricks.com \
   --from-literal=http-path=/sql/1.0/warehouses/your-warehouse-id \
   --from-literal=client-id=your-service-principal-app-id \
   --from-literal=client-secret=your-service-principal-secret
@@ -46,7 +46,7 @@ kubectl create secret generic databricks-credentials \
 
 ```bash
 kubectl create secret generic databricks-credentials \
-  --from-literal=server-hostname=dbc-1e152a66-a886.cloud.databricks.com \
+  --from-literal=server-hostname=your-workspace.cloud.databricks.com \
   --from-literal=http-path=/sql/1.0/warehouses/your-warehouse-id \
   --from-literal=token=dapi1234567890abcdef
 ```

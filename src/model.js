@@ -6,7 +6,7 @@
   Documentation: http://koopjs.github.io/docs/usage/provider
 */
 
-const { v4: uuidv4 } = require('uuid')
+const crypto = require('crypto')
 const config = require('../config/default.json')
 const logger = require('./logger')
 const connectionManager = require('./connection')
@@ -119,15 +119,16 @@ function Model (koop) {
 // req.params.layer - layer index (not used, leave as '0')
 // req.params.method - method name (e.g., 'query')
 Model.prototype.getData = function (req, callback) {
-  const thisTask = uuidv4()
+  const thisTask = crypto.randomUUID()
   logger.info(`${thisTask}> Received request: ${req.url}`)
 
-  // Rate limiting. Behind a load balancer req.ip is the LB address (Express 'trust proxy' is not set by Koop),
-  // so use X-Forwarded-For: its last hop, the one the load balancer appended. Earlier hops are whatever the
-  // client sent, so keying on them would let a client pick a fresh bucket for every request.
-  const forwardedFor = req.headers && req.headers['x-forwarded-for']
-  const clientIp = (typeof forwardedFor === 'string' && forwardedFor.split(',').pop().trim()) ||
-    req.ip || req.socket?.remoteAddress || 'unknown'
+  // Rate limiting, keyed on the caller. Behind an authenticating proxy that names the user (Databricks Apps
+  // sets X-Forwarded-Email, and a client can't), the user is the key. Otherwise the last X-Forwarded-For
+  // hop, the one the load balancer appended: earlier hops are whatever the client sent, so keying on them
+  // would let a client pick a fresh bucket for every request. Behind one proxy with neither header, every
+  // caller shares the proxy's bucket; raise RATE_LIMIT_MAX in that case. (Express 'trust proxy' is not set
+  // by Koop, so req.ip is the proxy's address.)
+  const clientIp = rateLimitKey(req)
   if (!checkRateLimit(clientIp)) {
     logger.warn(`${thisTask}> Rate limit exceeded for ${clientIp}`)
     const err = new Error('Rate limit exceeded. Try again later.')
@@ -294,6 +295,17 @@ Model.prototype.getData = function (req, callback) {
     })
 }
 
+// Who a request counts against for rate limiting: the authenticated user when a trusted proxy names one,
+// else the proxy-added X-Forwarded-For hop, else the socket address
+function rateLimitKey (req) {
+  const headers = (req && req.headers) || {}
+  const email = headers['x-forwarded-email']
+  if (typeof email === 'string' && email.trim()) return `user:${email.trim().toLowerCase()}`
+  const forwardedFor = headers['x-forwarded-for']
+  if (typeof forwardedFor === 'string' && forwardedFor.trim()) return forwardedFor.split(',').pop().trim()
+  return (req && (req.ip || (req.socket && req.socket.remoteAddress))) || 'unknown'
+}
+
 // Validate table name format (catalog.schema.table or schema.table)
 function isValidTableName (tableName) {
   // Allow alphanumeric, underscores, and dots for three-level namespace
@@ -422,16 +434,17 @@ function buildExtentQuery (table, query) {
   const whereClauses = buildWhereClauses(query)
   const whereClause = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : ''
 
-  // Use ST_Envelope to get bounding box, then extract min/max coordinates
-  // This is more efficient than calculating extent on the client side
+  // Min/max of each geometry's own bounds, in the database: cheaper than computing the extent client-side.
+  // ST_XMin & co. take the geometry directly; the ST_Envelope wrapper this used to have added nothing and
+  // isn't needed on Lakehouse//RT
   const geomExpr = buildGeometryExpression()
 
   return `
     SELECT
-      MIN(ST_XMin(ST_Envelope(${geomExpr}))) as xmin,
-      MIN(ST_YMin(ST_Envelope(${geomExpr}))) as ymin,
-      MAX(ST_XMax(ST_Envelope(${geomExpr}))) as xmax,
-      MAX(ST_YMax(ST_Envelope(${geomExpr}))) as ymax
+      MIN(ST_XMin(${geomExpr})) as xmin,
+      MIN(ST_YMin(${geomExpr})) as ymin,
+      MAX(ST_XMax(${geomExpr})) as xmax,
+      MAX(ST_YMax(${geomExpr})) as ymax
     FROM ${table}
     ${whereClause}
   `.trim()
@@ -916,5 +929,6 @@ Model._internals = {
   getAllCoordinates,
   mapDatabricksToEsriFieldType,
   checkRateLimit,
+  rateLimitKey,
   executeAndRecord
 }
